@@ -11,7 +11,7 @@ from app.config import settings
 
 import asyncio
 
-from app.routers import auth
+from app.routers import auth, locations, ws
 from app.security import hash_pin
 
 
@@ -40,7 +40,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ApnaCircle API", lifespan=lifespan)
 app.include_router(auth.router)
-
+app.include_router(locations.router)
+app.include_router(ws.router)
 
 @app.get("/healthz")
 async def healthz():
