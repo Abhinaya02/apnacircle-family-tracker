@@ -9,8 +9,25 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import settings
 
+import asyncio
+
+from app.routers import auth
+from app.security import hash_pin
+
 
 @asynccontextmanager
+
+async def seed_family_pin(engine) -> None:
+    """On first start, store the hashed FAMILY_PIN from the environment."""
+    async with engine.begin() as conn:
+        exists = (await conn.execute(text("SELECT 1 FROM family_settings WHERE id = 1"))).first()
+        if not exists:
+            pin_hash = await asyncio.to_thread(hash_pin, settings.family_pin)
+            await conn.execute(
+                text("INSERT IGNORE INTO family_settings (id, pin_hash) VALUES (1, :h)"),
+                {"h": pin_hash},
+            )
+
 async def lifespan(app: FastAPI):
     # Startup: create shared connections once, reuse them for every request.
     app.state.db = create_async_engine(settings.database_url, pool_pre_ping=True)
@@ -18,10 +35,12 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown: close them cleanly.
     await app.state.redis.aclose()
+    await seed_family_pin(app.state.db)
     await app.state.db.dispose()
 
 
 app = FastAPI(title="ApnaCircle API", lifespan=lifespan)
+app.include_router(auth.router)
 
 
 @app.get("/healthz")
