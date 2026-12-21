@@ -15,7 +15,6 @@ from app.routers import auth
 from app.security import hash_pin
 
 
-@asynccontextmanager
 
 async def seed_family_pin(engine) -> None:
     """On first start, store the hashed FAMILY_PIN from the environment."""
@@ -27,15 +26,15 @@ async def seed_family_pin(engine) -> None:
                 text("INSERT IGNORE INTO family_settings (id, pin_hash) VALUES (1, :h)"),
                 {"h": pin_hash},
             )
-
+@asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: create shared connections once, reuse them for every request.
     app.state.db = create_async_engine(settings.database_url, pool_pre_ping=True)
     app.state.redis = redis.from_url(settings.redis_url, decode_responses=True)
+    await seed_family_pin(app.state.db)
     yield
     # Shutdown: close them cleanly.
     await app.state.redis.aclose()
-    await seed_family_pin(app.state.db)
     await app.state.db.dispose()
 
 
