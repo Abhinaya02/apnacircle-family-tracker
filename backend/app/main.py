@@ -10,8 +10,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.config import settings
 
 import asyncio
+import httpx
 
-from app.routers import auth, locations, ws
+from app.routers import auth, locations, ws, trips
 from app.security import hash_pin
 
 
@@ -31,17 +32,20 @@ async def lifespan(app: FastAPI):
     # Startup: create shared connections once, reuse them for every request.
     app.state.db = create_async_engine(settings.database_url, pool_pre_ping=True)
     app.state.redis = redis.from_url(settings.redis_url, decode_responses=True)
+    app.state.http = httpx.AsyncClient(headers={"User-Agent": "ApnaCircle/0.1 (family location project)"})
     await seed_family_pin(app.state.db)
     yield
     # Shutdown: close them cleanly.
     await app.state.redis.aclose()
     await app.state.db.dispose()
+    await app.state.http.aclose()
 
 
 app = FastAPI(title="ApnaCircle API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(locations.router)
 app.include_router(ws.router)
+app.include_router(trips.router)
 
 @app.get("/healthz")
 async def healthz():

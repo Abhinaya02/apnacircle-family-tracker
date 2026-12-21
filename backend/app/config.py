@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 720
+    osrm_base_url: str = "https://router.project-osrm.org"
 
     # .env also contains vars this app doesn't use yet, so ignore extras.
     model_config = SettingsConfigDict(extra="ignore")
