@@ -4,15 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ApnaCircle</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <h1>ApnaCircle</h1>
-  <pre id="out">checking API...</pre>
-  <script>
-    fetch("/api/readyz")
-      .then(r => r.json())
-      .then(d => document.getElementById("out").textContent = JSON.stringify(d, null, 2))
-      .catch(e => document.getElementById("out").textContent = "API unreachable: " + e);
-  </script>
+  <section id="login-screen">
+    <form id="login-form">
+      <h1>ApnaCircle</h1>
+      <p class="tagline">A safe place for families to know where their loved ones are</p>
+      <label for="member">Who are you?</label>
+      <select id="member" required></select>
+      <label for="pin">Family PIN</label>
+      <input id="pin" type="password" inputmode="numeric" pattern="\d{4}"
+             maxlength="4" autocomplete="off" required>
+      <button type="submit">Enter</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="app-screen" hidden>
+    <header>
+      <strong>ApnaCircle</strong>
+      <span id="conn-status" class="conn">connecting...</span>
+      <button id="fit-all" type="button">Fit All</button>
+      <button id="logout" type="button">Log out</button>
+    </header>
+    <div id="map"></div>
+    <div id="status-strip"></div>
+    <details id="dev-panel">
+      <summary>Share or simulate my location</summary>
+      <button id="share-btn" type="button">Share my real location</button>
+      <label><input type="checkbox" id="sim-toggle"> Tap the map to move me (simulation)</label>
+      <label>Battery %
+        <input type="number" id="sim-battery" min="0" max="100" value="80">
+      </label>
+      <label>Speed
+        <select id="sim-speed">
+          <option value="0">Stopped</option>
+          <option value="5">Moving</option>
+        </select>
+      </label>
+      <p id="dev-msg" class="hint"></p>
+    </details>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
