@@ -149,7 +149,7 @@ Endpoint paths are summarized here. See the interactive docs at `/docs` once the
 
 ## Author
 
-**Saipa Aditya**, robotics and AI student, Nagpur, India
+**Saipa Abhinaya**, robotics and AI student, Nagpur, India
 GitHub: [@Abhinaya02](https://github.com/Abhinaya02)
 
 ## License
