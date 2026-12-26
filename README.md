@@ -149,8 +149,11 @@ Endpoint paths are summarized here. See the interactive docs at `/docs` once the
 
 ## Author
 
-**Saipa Abhinaya**, robotics and AI student, Nagpur, India
-GitHub: [@Abhinaya02](https://github.com/Abhinaya02)
+**Saipa Abhinaya**  
+M.Sc. in Data Science & AI · Nagpur, India
+
+[![GitHub](https://img.shields.io/badge/GitHub-@Abhinaya02-181717?style=flat&logo=github)](https://github.com/Abhinaya02)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2?style=flat&logo=linkedin)](https://linkedin.com/in/saipa-abhinaya)
 
 ## License
 
