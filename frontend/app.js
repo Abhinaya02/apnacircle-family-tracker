@@ -10,13 +10,33 @@ const $ = (id) => document.getElementById(id);
 let map = null;
 let ws = null;
 let reconnectTimer = null;
+let toastTimer = null;
 let retry = 0;
 let watchId = null;
+let me = null;             // {id, name} of the logged-in person
+let pinning = false;       // true while waiting for a destination tap
 let members = {};          // userId -> {id, name, color}
 const familyLayers = {};   // userId -> Leaflet marker
+const tripLayers = {};     // userId -> {line, dest}
 const lastSeen = {};       // userId -> latest location object
+const activeTrips = {};    // userId -> trip object
 
 const authHeader = () => ({ Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` });
+
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.hidden = !text;
+  clearTimeout(toastTimer);
+  if (text) toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+const formatDistance = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
+const etaMinutes = (trip) => Math.max(0, Math.ceil((trip.eta_ts - Date.now() / 1000) / 60));
+function etaText(trip) {
+  const clock = new Date(trip.eta_ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `${etaMinutes(trip)} min (${clock})`;
+}
 
 // ---------- Login ----------
 async function loadMembers() {
@@ -56,7 +76,11 @@ function logout() {
   if (ws) ws.close();
   if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
   for (const id of Object.keys(familyLayers)) { familyLayers[id].remove(); delete familyLayers[id]; }
+  for (const id of Object.keys(tripLayers)) removeTripLayers(id);
+  for (const id of Object.keys(activeTrips)) delete activeTrips[id];
   for (const id of Object.keys(lastSeen)) delete lastSeen[id];
+  setPinning(false);
+  me = null;
   $("app-screen").hidden = true;
   $("login-screen").hidden = false;
 }
@@ -81,6 +105,15 @@ function makeIcon(member) {
   return L.divIcon({ className: "", html: pin, iconSize: [34, 34], iconAnchor: [17, 17] });
 }
 
+function makeDestIcon(member) {
+  const pin = document.createElement("div");
+  pin.className = "dest-pin";
+  pin.style.borderColor = member.color;
+  pin.style.color = member.color;
+  pin.textContent = member.name.charAt(0).toUpperCase();
+  return L.divIcon({ className: "", html: pin, iconSize: [28, 28], iconAnchor: [14, 28] });
+}
+
 function applyLocation(loc) {
   const member = members[loc.member_id];
   if (!member) return;
@@ -96,10 +129,102 @@ function applyLocation(loc) {
 
 function fitAll() {
   const points = Object.values(familyLayers).map((marker) => marker.getLatLng());
+  for (const layer of Object.values(tripLayers)) points.push(layer.dest.getLatLng());
   if (points.length === 0) return;
   map.fitBounds(L.latLngBounds(points), { padding: [50, 50], maxZoom: 16 });
 }
 $("fit-all").addEventListener("click", fitAll);
+
+// ---------- Trips ----------
+function removeTripLayers(id) {
+  if (!tripLayers[id]) return;
+  tripLayers[id].line.remove();
+  tripLayers[id].dest.remove();
+  delete tripLayers[id];
+}
+
+function applyTrip(trip) {
+  const member = members[trip.member_id];
+  if (!member) return;
+  removeTripLayers(member.id);
+  activeTrips[member.id] = trip;
+  const line = L.polyline(trip.route.geometry, { color: member.color, weight: 5, opacity: 0.8 }).addTo(map);
+  const dest = L.marker([trip.dest.lat, trip.dest.lng], {
+    icon: makeDestIcon(member),
+    title: trip.dest.name || "Destination",
+  }).addTo(map);
+  tripLayers[member.id] = { line, dest };
+  renderCards();
+  renderTripPanel();
+}
+
+function clearTrip(memberId) {
+  removeTripLayers(memberId);
+  delete activeTrips[memberId];
+  renderCards();
+  renderTripPanel();
+}
+
+function renderTripPanel() {
+  const trip = me && activeTrips[me.id];
+  $("trip-panel").hidden = !trip;
+  if (!trip) return;
+  $("trip-summary").textContent =
+    `To ${trip.dest.name || "destination"} - ${formatDistance(trip.route.distance_m)} - ETA ${etaText(trip)}`;
+  $("gmaps-link").href = trip.google_maps_url;
+
+  const list = $("trip-steps");
+  if (list.dataset.trip === String(trip.started_ts)) return;   // steps unchanged, keep scroll position
+  list.dataset.trip = String(trip.started_ts);
+  list.replaceChildren();
+  for (const step of trip.route.steps) {
+    const li = document.createElement("li");
+    li.textContent = step.distance_m
+      ? `${step.instruction} (${formatDistance(step.distance_m)})`
+      : step.instruction;
+    list.append(li);
+  }
+}
+
+function setPinning(on) {
+  pinning = on;
+  $("map")?.classList.toggle("pinning", on);
+  $("pin-dest").textContent = on ? "Cancel" : "Navigate";
+}
+
+$("pin-dest").addEventListener("click", () => {
+  if (!pinning && !lastSeen[me.id]) {
+    toast("Share or simulate your location first.");
+    return;
+  }
+  setPinning(!pinning);
+  if (pinning) toast("Tap the map to choose a destination.");
+});
+
+async function startTrip(latlng) {
+  setPinning(false);
+  toast("Finding route...");
+  const res = await fetch(`${API}/trips`, {
+    method: "POST",
+    headers: { ...authHeader(), "Content-Type": "application/json" },
+    body: JSON.stringify({ dest_lat: latlng.lat, dest_lng: latlng.lng, dest_name: "Pinned location" }),
+  }).catch(() => null);
+  if (!res) { toast("Network error."); return; }
+  if (res.status === 401) { logout(); return; }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    toast(err.detail || "Could not start trip.");
+    return;
+  }
+  toast("");
+  applyTrip(await res.json());   // everyone else gets it over the WebSocket
+}
+
+$("end-trip").addEventListener("click", async () => {
+  const res = await fetch(`${API}/trips`, { method: "DELETE", headers: authHeader() }).catch(() => null);
+  if (res && res.status === 401) { logout(); return; }
+  clearTrip(me.id);
+});
 
 // ---------- Status strip ----------
 function ago(ts) {
@@ -109,10 +234,13 @@ function ago(ts) {
   return `${Math.floor(seconds / 3600)} h ago`;
 }
 
-// "Navigating + ETA" arrives with routing and "At Home" with geofences (later steps).
-function statusOf(loc) {
+const isLowBattery = (loc) => loc && loc.battery !== null && loc.battery < LOW_BATTERY;
+
+// "At Home" arrives with geofences in Phase 2.
+function statusOf(loc, trip) {
+  if (trip) return { text: `Navigating - ETA ${etaMinutes(trip)} min`, cls: "nav" };
   if (!loc) return { text: "No location yet", cls: "" };
-  if (loc.battery !== null && loc.battery < LOW_BATTERY) return { text: "Low battery", cls: "low" };
+  if (isLowBattery(loc)) return { text: "Low battery", cls: "low" };
   if (loc.speed !== null && loc.speed >= MOVING_SPEED_MS) return { text: "Moving", cls: "moving" };
   return { text: "Stopped", cls: "" };
 }
@@ -122,10 +250,11 @@ function renderCards() {
   strip.replaceChildren();
   for (const member of Object.values(members)) {
     const loc = lastSeen[member.id];
-    const status = statusOf(loc);
+    const trip = activeTrips[member.id];
+    const status = statusOf(loc, trip);
 
     const card = document.createElement("div");
-    card.className = "card" + (status.cls === "low" ? " low" : "");
+    card.className = "card" + (isLowBattery(loc) ? " low" : "");
     card.style.borderLeftColor = member.color;
 
     const name = document.createElement("div");
@@ -136,11 +265,15 @@ function renderCards() {
     state.className = "state " + status.cls;
     state.textContent = status.text;
 
+    const parts = [];
+    if (trip) parts.push(`To ${trip.dest.name || "destination"}, ${formatDistance(trip.route.distance_m)}`);
+    if (loc) {
+      parts.push(loc.battery !== null ? `${loc.battery}% battery` : "battery unknown");
+      parts.push(ago(loc.ts));
+    }
     const meta = document.createElement("div");
     meta.className = "meta";
-    meta.textContent = loc
-      ? `${loc.battery !== null ? loc.battery + "% battery" : "battery unknown"} - ${ago(loc.ts)}`
-      : "";
+    meta.textContent = parts.join(" - ");
 
     card.append(name, state, meta);
     card.addEventListener("click", () => {
@@ -149,7 +282,7 @@ function renderCards() {
     strip.append(card);
   }
 }
-setInterval(() => { if (map) renderCards(); }, 30000); // refresh the "x min ago" text
+setInterval(() => { if (map && me) { renderCards(); renderTripPanel(); } }, 30000);
 
 // ---------- WebSocket ----------
 function setConn(text, live) {
@@ -167,10 +300,16 @@ function connectWs() {
   ws.onmessage = (event) => {
     const msg = JSON.parse(event.data);
     if (msg.type === "snapshot") {
+      for (const id of Object.keys(activeTrips)) clearTrip(Number(id));   // start from the truth
       msg.locations.forEach(applyLocation);
+      (msg.trips || []).forEach(applyTrip);
       fitAll();
     } else if (msg.type === "location") {
       applyLocation(msg.location);
+    } else if (msg.type === "trip_started") {
+      applyTrip(msg.trip);
+    } else if (msg.type === "trip_ended") {
+      clearTrip(msg.member_id);
     }
   };
 
@@ -219,6 +358,7 @@ $("share-btn").addEventListener("click", () => {
 });
 
 function onMapClick(event) {
+  if (pinning) { startTrip(event.latlng); return; }   // destination pinning wins over simulation
   if (!$("sim-toggle").checked) return;
   sendLocation({
     lat: event.latlng.lat,
@@ -230,6 +370,9 @@ function onMapClick(event) {
 
 // ---------- Startup ----------
 async function startApp() {
+  const res = await fetch(`${API}/auth/me`, { headers: authHeader() }).catch(() => null);
+  if (!res || !res.ok) { logout(); return; }
+  me = await res.json();
   $("login-screen").hidden = true;
   $("app-screen").hidden = false;
   initMap();
@@ -240,9 +383,5 @@ async function startApp() {
 
 (async function main() {
   await loadMembers();
-  if (localStorage.getItem(TOKEN_KEY)) {
-    const check = await fetch(`${API}/auth/me`, { headers: authHeader() }).catch(() => null);
-    if (check && check.ok) { startApp(); return; }
-    localStorage.removeItem(TOKEN_KEY);
-  }
+  if (localStorage.getItem(TOKEN_KEY)) await startApp();
 })();

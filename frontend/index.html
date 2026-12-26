@@ -26,11 +26,24 @@
     <header>
       <strong>ApnaCircle</strong>
       <span id="conn-status" class="conn">connecting...</span>
+      <button id="pin-dest" type="button">Navigate</button>
       <button id="fit-all" type="button">Fit All</button>
       <button id="logout" type="button">Log out</button>
     </header>
+    <p id="toast" class="toast" hidden></p>
     <div id="map"></div>
+
+    <details id="trip-panel" hidden open>
+      <summary id="trip-summary"></summary>
+      <ol id="trip-steps"></ol>
+      <div class="trip-actions">
+        <a id="gmaps-link" class="btn" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
+        <button id="end-trip" type="button">End trip</button>
+      </div>
+    </details>
+
     <div id="status-strip"></div>
+
     <details id="dev-panel">
       <summary>Share or simulate my location</summary>
       <button id="share-btn" type="button">Share my real location</button>

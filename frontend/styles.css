@@ -45,3 +45,18 @@ header button { padding: 6px 12px; }
 /* Map markers */
 .pin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fff; color: #fff;
        font-weight: 700; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0,0,0,.4); }
+
+header { flex-wrap: wrap; }
+.toast { margin: 0; padding: 6px 12px; background: #fff8e1; font-size: 13px; border-bottom: 1px solid #eee; }
+#map.pinning, #map.pinning .leaflet-interactive { cursor: crosshair !important; }
+.card .state.nav { color: #1b74e4; font-weight: 600; }
+.dest-pin { width: 28px; height: 28px; border: 3px solid; border-radius: 6px 6px 6px 0; background: #fff;
+            font-weight: 700; font-size: 13px; display: grid; place-items: center;
+            box-shadow: 0 1px 5px rgba(0,0,0,.4); }
+#trip-panel { background: #fff; border-top: 1px solid #ddd; padding: 8px 12px; font-size: 14px;
+              max-height: 40vh; overflow-y: auto; }
+#trip-panel summary { cursor: pointer; font-weight: 600; }
+#trip-steps { margin: 8px 0; padding-left: 20px; }
+.trip-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 10px; border-radius: 8px; background: #188038; color: #fff;
+       text-decoration: none; }       

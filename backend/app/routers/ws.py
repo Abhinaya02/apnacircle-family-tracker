@@ -6,20 +6,25 @@ from fastapi import APIRouter, WebSocket
 
 from app.security import decode_access_token
 from app.services.locations import (
-    CHANNEL,
+    CHANNEL as LOCATION_CHANNEL,
     LocationUpdate,
     get_all_locations,
     save_location,
 )
+from app.services.trips import TRIP_CHANNEL, get_all_trips
 
 router = APIRouter()
 
 
 async def _forward(ws: WebSocket, pubsub) -> None:
-    """Redis -> this phone: relay every message published on the channel."""
+    """Redis -> this phone: relay location and trip events."""
     async for msg in pubsub.listen():
-        if msg["type"] == "message":
+        if msg["type"] != "message":
+            continue
+        if msg["channel"] == LOCATION_CHANNEL:
             await ws.send_text(f'{{"type":"location","location":{msg["data"]}}}')
+        else:
+            await ws.send_text(msg["data"])   # trip events already carry their own "type"
 
 
 async def _receive(ws: WebSocket, redis, member: dict) -> None:
@@ -47,11 +52,15 @@ async def ws_locations(ws: WebSocket, token: str = ""):
     await ws.accept()
     redis = ws.app.state.redis
     pubsub = redis.pubsub()
-    await pubsub.subscribe(CHANNEL)  # subscribe FIRST so no update is missed...
+    await pubsub.subscribe(LOCATION_CHANNEL, TRIP_CHANNEL)  # subscribe FIRST so no update is missed...
     tasks = []
     try:
         # ...then load the snapshot of where everyone currently is.
-        await ws.send_json({"type": "snapshot", "locations": await get_all_locations(redis)})
+        await ws.send_json({
+            "type": "snapshot",
+            "locations": await get_all_locations(redis),
+            "trips": await get_all_trips(redis),
+        })
         tasks = [
             asyncio.create_task(_forward(ws, pubsub)),
             asyncio.create_task(_receive(ws, redis, member)),
@@ -64,5 +73,5 @@ async def ws_locations(ws: WebSocket, token: str = ""):
     finally:
         for t in tasks:
             t.cancel()
-        await pubsub.unsubscribe(CHANNEL)
+        await pubsub.unsubscribe(LOCATION_CHANNEL, TRIP_CHANNEL)
         await pubsub.aclose()
