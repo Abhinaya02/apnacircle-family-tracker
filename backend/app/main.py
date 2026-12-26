@@ -14,7 +14,8 @@ import httpx
 
 from app.routers import auth, locations, ws, trips
 from app.security import hash_pin
-
+from app.routers import notifications
+from app.services.notifications import init_firebase
 
 
 async def seed_family_pin(engine) -> None:
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
     app.state.redis = redis.from_url(settings.redis_url, decode_responses=True)
     app.state.http = httpx.AsyncClient(headers={"User-Agent": "ApnaCircle/0.1 (family location project)"})
     await seed_family_pin(app.state.db)
+    init_firebase(settings.firebase_credentials_path)
     yield
     # Shutdown: close them cleanly.
     await app.state.redis.aclose()
@@ -46,6 +48,7 @@ app.include_router(auth.router)
 app.include_router(locations.router)
 app.include_router(ws.router)
 app.include_router(trips.router)
+app.include_router(notifications.router)
 
 @app.get("/healthz")
 async def healthz():

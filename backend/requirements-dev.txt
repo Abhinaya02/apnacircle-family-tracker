@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest>=8.0
 websockets>=13
+pytest-asyncio>=0.24

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 720
     osrm_base_url: str = "https://router.project-osrm.org"
+    firebase_credentials_path: str | None = None
 
     # .env also contains vars this app doesn't use yet, so ignore extras.
     model_config = SettingsConfigDict(extra="ignore")
