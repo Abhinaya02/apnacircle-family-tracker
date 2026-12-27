@@ -1,4 +1,5 @@
 "use strict";
+import { enablePushNotifications } from "./push.js";
 
 const API = "/api";
 const TOKEN_KEY = "apnacircle_token";
@@ -134,7 +135,21 @@ function fitAll() {
   map.fitBounds(L.latLngBounds(points), { padding: [50, 50], maxZoom: 16 });
 }
 $("fit-all").addEventListener("click", fitAll);
-
+$("alerts-btn").addEventListener("click", async () => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) {
+    toast("Log in first to enable alerts.");
+    return;
+  }
+  toast("Enabling push alerts...");
+  try {
+    await enablePushNotifications(token);
+    toast("Alerts enabled on this device!");
+  } catch (err) {
+    console.error(err);
+    toast("Could not enable alerts. Check browser console.");
+  }
+});
 // ---------- Trips ----------
 function removeTripLayers(id) {
   if (!tripLayers[id]) return;
