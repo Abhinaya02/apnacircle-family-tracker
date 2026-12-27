@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: apnacircle-config
+  namespace: apnacircle
+data:
+  MYSQL_DATABASE: "apnacircle"
+  MYSQL_USER: "apnacircle"
+  REDIS_URL: "redis://redis:6379/0"
+  OSRM_BASE_URL: "https://router.project-osrm.org"
+  FIREBASE_CREDENTIALS_PATH: "/app/firebase-service-account.json"
