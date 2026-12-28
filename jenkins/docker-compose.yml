@@ -1,0 +1,16 @@
+services:
+  jenkins:
+    build: .
+    container_name: apnacircle-jenkins
+    user: root
+    restart: unless-stopped
+    ports:
+      - "8085:8080"   # 8085 on Windows so it doesn't clash with ApnaCircle on 8080
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - F:/ApnaCircle/key/k3s-ec2.yaml:/root/.kube/config:ro
+
+volumes:
+  jenkins_home:
