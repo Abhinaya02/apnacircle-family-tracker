@@ -42,12 +42,36 @@ pipeline {
 
         stage('Deploy to EC2 k3s') {
             steps {
-                sh '''
-                    kubectl set image deployment/api api=${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG} -n apnacircle
-                    kubectl rollout status deployment/api -n apnacircle --timeout=120s
-                '''
+                withCredentials([
+                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')
+                ]) {
+                    sh '''
+                        # 1. Fetch a fresh 12-hour AWS ECR login token
+                        ECR_PASS=$(aws ecr get-login-password --region ap-south-1)
+        
+                        # 2. Refresh the ecr-cred Secret in EC2 k3s (idempotent: creates or updates)
+                        kubectl create secret docker-registry ecr-cred \
+                            --docker-server=867780402157.dkr.ecr.ap-south-1.amazonaws.com \
+                            --docker-username=AWS \
+                            --docker-password="${ECR_PASS}" \
+                            -n apnacircle \
+                            --dry-run=client -o yaml | kubectl apply -f -
+        
+                        # 3. Ensure default ServiceAccount uses ecr-cred
+                        kubectl patch serviceaccount default -n apnacircle \
+                            -p '{"imagePullSecrets": [{"name": "ecr-cred"}]}'
+        
+                        # 4. Roll out the new image and wait until healthy
+                        kubectl set image deployment/api \
+                            api=867780402157.dkr.ecr.ap-south-1.amazonaws.com/apnacircle-api:${BUILD_NUMBER} \
+                            -n apnacircle
+                        kubectl rollout status deployment/api -n apnacircle --timeout=120s
+                    '''
+                }
             }
         }
+
     }
 
     post {
