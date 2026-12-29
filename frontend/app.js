@@ -87,6 +87,48 @@ function logout() {
 }
 $("logout").addEventListener("click", logout);
 
+function startBackgroundTracking(authToken) {
+  const BackgroundGeolocation =
+    window.Capacitor?.Plugins?.BackgroundGeolocation;
+
+  // Fallback gracefully if opened in a normal PC/mobile browser
+  if (!BackgroundGeolocation) {
+    console.log("Not running inside Capacitor APK; using browser geolocation.");
+    return;
+  }
+
+  BackgroundGeolocation.addWatcher(
+    {
+      backgroundMessage: "ApnaCircle is sharing your live location.",
+      backgroundTitle: "ApnaCircle Active",
+      requestPermissions: true,
+      stale: false,
+      distanceFilter: 10 // meters moved before firing an update
+    },
+    (location, error) => {
+      if (error) {
+        if (error.code === "NOT_AUTHORIZED") {
+          console.warn("Location permission denied by user.");
+        }
+        return console.error(error);
+      }
+
+      fetch("http://65.1.111.157:30080/api/location", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${authToken}`
+        },
+        body: JSON.stringify({
+          lat: location.latitude,
+          lng: location.longitude,
+          accuracy: location.accuracy
+        })
+      }).catch((err) => console.error("Location POST failed:", err));
+    }
+  );
+}
+
 // ---------- Map ----------
 function initMap() {
   if (map) return;
