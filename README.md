@@ -1,160 +1,118 @@
-# ApnaCircle
+# ApnaCircle — Real-Time Family Location, Navigation & Geofence Platform
 
-**Real-time family location sharing, built for privacy.** Family members share their live position on one map, pin a destination, and see each other's route and ETA. Only the latest position is kept, with no location history.
+A containerized, Kubernetes-deployed family tracking and alerting platform built with **FastAPI**, **WebSockets**, **Redis Pub/Sub**, **MySQL**, **Nginx**, **Docker**, **k3s on AWS EC2**, **AWS ECR**, and **Jenkins CI/CD**.
 
-![ApnaCircle live map](docs/screenshot-map.png)
-
-> Status: **Phase 1 complete (v0.1.0-phase1)**. Geofence alerts and push notifications are next (Phase 2).
+Built as a hands-on DevOps, Cloud Infrastructure, and Python Automation project—prioritizing zero-cost/Free-Tier infrastructure, automated container pipelines, and production Kubernetes patterns over app-store publishing.
 
 ---
 
-## Features
+## Architecture Overview
 
-- **Live multi-user map**: each member appears as a colored marker that updates in real time over WebSockets.
-- **Privacy by design**: Redis holds only each member's latest position, which expires after about 24 hours. No location history is stored.
-- **Per-user navigation**: pin a destination and get a route, distance, ETA, and turn-by-turn steps from OSRM. Several members can navigate at once.
-- **Open in Google Maps**: every trip has a one-tap link.
-- **Status cards**: shows each member's state (Navigating, Stopped, No location yet), battery level, and last update time.
-- **Simple family login**: a shared family PIN is hashed with bcrypt and returns a JWT.
-- **Tested**: 21 automated tests. The routing tests use a fake OSRM server, so they never call the real service.
-- **One-command setup** with Docker Compose.
+```text
+Browser / Mobile Client (Leaflet.js + OpenStreetMap + Service Worker)
+        │
+        ▼
+  Nginx (Reverse Proxy + Static Frontend)
+        │
+   ┌────┴────┐
+   │         │
+/api/     /ws/
+   │         │
+   ▼         ▼
+FastAPI Backend (Python 3.12, AsyncIO, WebSockets, JWT PIN Auth)
+   │         │         │
+   ▼         ▼         ▼
+ Redis     MySQL     Firebase Cloud Messaging (FCM)
+(Live state (Profiles, (Push alerts: geofence,
+& Pub/Sub)   PINs,      arrival, low battery)
+             geofences)
+```
 
----
-
-## Architecture
-
-~~~text
- Browser / Phone (Leaflet + OpenStreetMap)
-          |   REST + WebSocket
-          v
-        Nginx
-          |
-          v
-       FastAPI  ----------------> OSRM (route, ETA, steps)
-        |    \
-        |     \  pub/sub: locations, trips
-        v      v
-     MySQL     Redis
-  (members,    (latest position, 24h TTL
-   PIN login)   active trips, 6h TTL)
-~~~
-
-**How a location update flows**
-
-1. A client sends its position over REST or a WebSocket.
-2. FastAPI saves it to Redis as the member's latest position (`loc:<id>`, 24h TTL).
-3. FastAPI publishes it on the `locations` Redis channel.
-4. Every connected client receives the update through its WebSocket and moves the marker.
-
-**How navigation works**
-
-1. A member taps *Navigate* and picks a point on the map.
-2. The API uses their last known position as the start and the pin as the destination.
-3. OSRM returns the geometry, distance, duration, and steps.
-4. The trip is saved as `trip:<id>` (6h TTL) and announced on the `trips` channel.
-5. Everyone's map draws the colored route, the destination pin, and the ETA.
+### CI/CD Pipeline Flow
+- **CI (GitHub Actions):** Runs `pytest` on every push and pull request targeting `main`.
+- **CD (Local Dockerized Jenkins):** Checks out `main` → builds versioned Docker image → authenticates via least-privilege AWS IAM credentials → pushes to private **AWS ECR** → rolls out updates to **AWS EC2 `k3s`**.
 
 ---
 
-## Tech stack
+## Tech Stack
 
-| Layer | Technology |
-|---|---|
-| API | FastAPI (REST + WebSockets) |
-| Live state | Redis (latest position, pub/sub) |
-| Database | MySQL 8.4 |
-| Auth | Shared family PIN, bcrypt, JWT |
-| Routing | OSRM public API |
-| Map UI | Leaflet + OpenStreetMap tiles |
-| Reverse proxy | Nginx |
-| Containers | Docker Compose |
-| Tests | pytest |
-
----
-
-## Getting started
-
-### Prerequisites
-
-- Docker and Docker Compose
-- Git
-- Python 3.10+ (only needed to run tests outside Docker)
-
-### Run it
-
-~~~bash
-git clone https://github.com/Abhinaya02/apnacircle-family-tracker.git
-cd apnacircle-family-tracker
-cp .env.example .env      # on Windows PowerShell: copy .env.example .env
-# edit .env and set your own secrets (DB password, JWT secret, family PIN)
-docker compose up --build
-~~~
-
-Then open the app in your browser, log in as a family member with the family PIN, and allow location access.
-
-### Run the tests
-
-~~~powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-pytest -v
-~~~
-
-Expected result: **21 passed**.
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend** | Python 3.12, FastAPI, AsyncIO, WebSockets, SQLAlchemy (`aiomysql`), Pydantic, `pytest` |
+| **Frontend** | HTML/CSS/JS, Leaflet.js, OpenStreetMap, Web Push Service Worker |
+| **State & DB** | Redis (live coordinates & Pub/Sub), MySQL 8.4 (family profiles, hashed PINs, FCM tokens, geofences) |
+| **Notifications** | Firebase Cloud Messaging (`firebase-admin` Python SDK) |
+| **Containers & Proxy** | Docker, Docker Compose, Nginx |
+| **Orchestration & Cloud** | Kubernetes (`k3s` on AWS EC2 Ubuntu), AWS ECR, AWS IAM |
+| **CI/CD** | GitHub Actions, Jenkins (declarative `Jenkinsfile` running locally in Docker) |
+| **Mobile Wrapper (Experimental)** | Capacitor + Android foreground service wrapper (sideloaded APK, no Play Store) |
 
 ---
 
-## API overview
+## Key Features
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/auth/login` | Log in with member and family PIN, returns a JWT |
-| POST | `/locations` | Send your latest position |
-| GET | `/locations` | Get everyone's latest positions |
-| WS | `/ws` | Live location and trip updates |
-| POST | `/trips` | Pin a destination and start navigation |
-| GET | `/trips` | List active trips |
-| DELETE | `/trips` | Cancel your trip |
-
-Endpoint paths are summarized here. See the interactive docs at `/docs` once the API is running.
+- **Family PIN Authentication:** 4-digit PIN login issuing signed JWT tokens to protect live coordinate endpoints and WebSocket streams.
+- **Unified Live Map:** Real-time multi-user map view using Leaflet.js and OpenStreetMap with color-coded markers and live status cards.
+- **No Route History:** Privacy-first design—stores only current live coordinates in Redis and static profiles/geofences in MySQL.
+- **Automated Push Alerts:** Triggers background notifications via Firebase Cloud Messaging for geofence entry/exit, trip arrival, and low battery while moving.
+- **Production Kubernetes Manifests:** Uses isolated `apnacircle` Namespace, `ConfigMap`, `Secret`, `PersistentVolumeClaim` (MySQL & Redis), and `/healthz` + `/readyz` health probes.
+- **Cost-Optimized Cloud Setup:** Runs lightweight `k3s` on a single AWS EC2 Ubuntu instance instead of managed Amazon EKS (~$73/month saved), and runs the Jenkins controller locally in Docker.
 
 ---
 
-## Privacy notes
+## Quick Start (Local Docker Compose)
 
-- No location history is stored. Each member has one Redis key holding their latest position, which expires after about 24 hours.
-- Secrets live in `.env`, which is git-ignored. Only `.env.example` is committed.
-- The PIN is stored as a bcrypt hash, never in plain text.
-- Routing requests go to the public OSRM service, so a self-hosted OSRM is a good option for stricter privacy.
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/Abhinaya02/apnacircle-family-tracker.git
+   cd apnacircle-family-tracker
+   ```
+
+2. **Configure environment variables**
+   ```bash
+   cp .env.example .env
+   # Update .env with your MYSQL_*, JWT_SECRET, FAMILY_PIN, and REDIS_URL values
+   ```
+   Place your Firebase Admin SDK key at `backend/firebase-service-account.json` (git-ignored).
+
+3. **Run the stack**
+   ```bash
+   docker compose up --build -d
+   ```
+
+4. **Verify health**
+   ```bash
+   docker compose ps
+   ```
+   Open `http://localhost:8080` in your browser.
 
 ---
 
-## Roadmap
+## Kubernetes Deployment (`k8s/`)
 
-- [x] **Phase 1**: live location, WebSocket pub/sub, family login, Leaflet map, OSRM navigation with ETA
-- [ ] **Phase 2**: geofence worker (arrival and leave alerts), push notifications, ETA that counts down as members move
-- [ ] **Phase 3**: Kubernetes manifests
-- [ ] **Phase 4**: AWS deployment, CI/CD pipeline with automated tests
+All manifests live under `k8s/` and target the `apnacircle` namespace:
+- `namespace.yaml` — isolates project resources
+- `configmap.yaml` — non-secret configuration (`MYSQL_DATABASE`, `MYSQL_USER`, etc.)
+- `mysql.yaml` — MySQL 8.4 `Deployment`, `Service`, and 2Gi `PersistentVolumeClaim`
+- `redis.yaml` — Redis `Deployment`, `Service`, and 1Gi `PersistentVolumeClaim`
+- `api.yaml` — FastAPI `Deployment` (with `/healthz` & `/readyz` probes and mounted Firebase secret) and `Service`
+- `nginx.yaml` — Nginx reverse proxy and static frontend serving via `NodePort`
 
----
-
-## What I learned
-
-- Designing a real-time system with WebSockets and Redis pub/sub
-- Keeping data minimal by design (TTL-based storage, no history)
-- Testing external-service features with mocks
-- Running a multi-container stack with Docker Compose
+Secrets (`apnacircle-secrets`, `firebase-credentials`, and `ecr-cred`) are injected directly via `kubectl create secret` and are never committed to Git.
 
 ---
 
-## Author
+## Engineering Challenges & Lessons Learned
 
-**Saipa Abhinaya**  
-M.Sc. in Data Science & AI · Nagpur, India
+- **Local vs. Cluster Image Resolution:** Resolved `ErrImagePull` on local Kubernetes (`kind`) by setting `imagePullPolicy: IfNotPresent` and fixing a typo in `requirements.txt` that broke the Docker build.
+- **MySQL Secret Alignment:** Diagnosed `CrashLoopBackOff` (`OperationalError 1045: Access denied`) using `kubectl logs --previous`, aligning `MYSQL_PASSWORD` and `DATABASE_URL` inside `apnacircle-secrets`.
+- **Kubernetes Mount Dependencies:** Resolved `FailedMount` events on fresh AWS EC2 `k3s` by explicitly provisioning `firebase-credentials`, `nginx-config`, `frontend-files`, and `mysql-init-sql` before pod startup.
+- **Private ECR Authentication:** Configured a `docker-registry` image pull secret (`ecr-cred`) patched onto the `default` ServiceAccount so EC2 `k3s` pulls private images cleanly.
 
-[![GitHub](https://img.shields.io/badge/GitHub-@Abhinaya02-181717?style=flat&logo=github)](https://github.com/Abhinaya02)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2?style=flat&logo=linkedin)](https://linkedin.com/in/saipa-abhinaya)
+---
 
-## License
+## Known Trade-offs & Next Steps
 
-Add a license of your choice (MIT is a common option for portfolio projects).
+- **HTTPS for Browser Geolocation & Web Push:** The live EC2 endpoint currently runs over plain HTTP (`NodePort 30080`), which causes mobile browsers and WebViews to restrict live Geolocation and Web Push APIs. Next step: attach a domain and configure **Cert-Manager + Let's Encrypt** on `k3s` Ingress.
+- **Background GPS on Locked Phones:** Mobile OSes suspend browser JavaScript when locked. Tested a **Capacitor** Android APK wrapper (`mobile/`) to enable a foreground location service; an alternative lightweight approach is an OwnTracks webhook endpoint (`/api/locations/owntracks`).
+- **Automated ECR Token Refresh:** AWS ECR login tokens expire after ~12 hours. Next step: add an inline `ecr-cred` refresh step inside the `Jenkinsfile` deploy stage.
